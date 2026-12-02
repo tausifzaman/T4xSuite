@@ -7,8 +7,7 @@
 **Open-Source, Non-Root Android HTTP/HTTPS Intercepting Proxy, HTTP Repeater, and Burp Suite Mobile Alternative**
 
 [![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-080A0E?style=for-the-badge&logo=android&logoColor=D6B56D&color=D6B56D&labelColor=080A0E)](https://github.com/tausifzaman/T4xSuite/releases/latest)
-[![VirusTotal Clean](https://img.shields.io/badge/VirusTotal-0%2F65%20Clean-080A0E?style=for-the-badge&logo=virustotal&logoColor=55C99A&color=55C99A&labelColor=080A0E)](https://www.virustotal.com/gui/file/b1234e7cd5a1525be07f9402c6f1835861b9e55effd3cadf2cff4f8080c226ab?nocache=1)
-[![Non-Root](https://img.shields.io/badge/Root-Not%20Required-080A0E?style=for-the-badge&color=55C99A&labelColor=080A0E)](https://github.com/tausifzaman/T4xSuite)
+[![VirusTotal Clean](https://img.shields.io/badge/VirusTotal-0%2F65%20Clean-080A0E?style=for-the-badge&logo=virustotal&logoColor=55C99A&color=55C99A&labelColor=080A0E)](https://www.virustotal.com/gui/file/e3e7ad839eee6a90e02f0716b69751b6ae494e7050e017efa2df12ae0f28527a?nocache=1)
 [![Open Source](https://img.shields.io/badge/Open%20Source-GitHub-080A0E?style=for-the-badge&logo=github&logoColor=D6B56D)](https://github.com/tausifzaman/T4xSuite)
 [![Android 10+](https://img.shields.io/badge/Android-10%2B%20(API%2029--35)-080A0E?style=for-the-badge&logo=android&logoColor=D6B56D)](https://github.com/tausifzaman/T4xSuite/releases/latest)
 
@@ -20,7 +19,7 @@
 
 **T4xSuite** (in-app header: **T4X SUITE**) is a free, **open-source**, **non-root** native Android web security testing suite built as a lightweight **Burp Suite mobile alternative** for bug bounty hunters, penetration testers, security researchers, and Android developers.
 
-It combines an isolated testing browser, an opt-in loopback HTTP/HTTPS MITM proxy, inline request/response interception, high-capacity traffic history, and a multi-tab raw HTTP/1.1 Repeater with built-in Decoder, Comparer, and Intruder tools directly on your Android device—with **zero root required**, **zero VPN service**, **zero trackers**, and **no desktop PC**.
+It combines an isolated testing browser, a **Dual-Mode** loopback HTTP/HTTPS MITM proxy (working both **without VPN** for the built-in browser and **with an optional per-app local VPN** for third-party browsers like Brave/Chrome and external APKs), inline request/response interception, high-capacity traffic history, and a multi-tab raw HTTP/1.1 Repeater with built-in Decoder, Comparer, and Intruder tools directly on your Android device—with **zero root required**, **zero trackers**, and **no desktop PC**.
 
 ---
 
@@ -59,12 +58,12 @@ T4xSuite is engineered with strict local-only boundaries, zero telemetry, and a 
 
 | Audit Check | Status / Details |
 | :--- | :--- |
-| **VirusTotal Scan** | **[0 Detections — 100% Clean](https://www.virustotal.com/gui/file/b1234e7cd5a1525be07f9402c6f1835861b9e55effd3cadf2cff4f8080c226ab?nocache=1)** |
-| **APK SHA-256** | `b1234e7cd5a1525be07f9402c6f1835861b9e55effd3cadf2cff4f8080c226ab` |
+| **VirusTotal Scan** | **[0 Detections — 100% Clean](https://www.virustotal.com/gui/file/e3e7ad839eee6a90e02f0716b69751b6ae494e7050e017efa2df12ae0f28527a?nocache=1)** |
+| **APK SHA-256** | `e3e7ad839eee6a90e02f0716b69751b6ae494e7050e017efa2df12ae0f28527a` |
 | **Root Requirement** | **Non-Root** (works out of the box on stock, locked-bootloader Android devices) |
 | **Trackers & Analytics** | **0 Trackers** (no Firebase, Google Analytics, Crashlytics, AdMob, or telemetry SDKs) |
-| **Granted Permissions** | `android.permission.INTERNET` only |
-| **Not Requested / Never Used** | No Storage (`READ/WRITE_EXTERNAL_STORAGE`), No VPN (`BIND_VPN_SERVICE`), No Accessibility Service, No Device Admin, No Location, Camera, Contacts, or Background Foreground Service |
+| **Granted Permissions** | `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE` (`specialUse`), `POST_NOTIFICATIONS`, and `BIND_VPN_SERVICE` (strictly local, opt-in per-app routing only) |
+| **Not Requested / Never Used** | No Storage (`READ/WRITE_EXTERNAL_STORAGE`), No `QUERY_ALL_PACKAGES`, No Accessibility Service, No Device Admin, No Location, Camera, Contacts, or Remote VPN Servers |
 | **Cloud Backup** | Disabled (`android:allowBackup="false"`) so sensitive session keys and CA material never upload to cloud backups |
 
 ---
@@ -77,8 +76,9 @@ T4xSuite is engineered with strict local-only boundaries, zero telemetry, and a 
 - **Mobile & Desktop Viewport Switch:** Toggle between standard Mobile mode and a framed Desktop (`Linux x86_64`) viewport in one tap during an active session.
 - **Zero-Bloat Cache & Data Control:** Uses `LOAD_NO_CACHE` to prevent unnecessary disk cache accumulation and provides a confirmed **Clear Data** button to wipe WebView cache, cookies, `WebStorage`, form autocomplete, and navigation history.
 
-### 2. Non-Root Loopback HTTP/HTTPS Intercepting Proxy
-- **High-Concurrency Zero-VPN Architecture:** Binds strictly to `127.0.0.1` on an ephemeral port (handling up to 64 concurrent connections and 32 I/O workers with explicit HTTP/1.1 ALPN negotiation) and routes only T4xSuite's built-in browser—no system-wide VPN profile, root privileges, or Magisk modules needed.
+### 2. Dual-Mode Non-Root HTTP/HTTPS Intercepting Proxy (In-App & External Apps)
+- **No-VPN Mode (Built-In Browser):** Binds strictly to `127.0.0.1` on an ephemeral port (handling up to 64 concurrent connections and 32 I/O workers with explicit HTTP/1.1 ALPN negotiation) to intercept T4xSuite's built-in browser with **zero VPN service** and zero root privileges.
+- **Per-App Local VPN Mode (Third-Party Browsers & APKs):** Route traffic from external browsers (**Brave**, **Chrome**, **Firefox**, etc.) and user-selected third-party APKs into the same MITM proxy without root—powered by an isolated IPv4 local `VpnService`, single-thread NIO `Selector` bridge, in-process Fake-IP DNS, and automatic QUIC-to-TCP fallback.
 - **Opt-In HTTPS Inspection & Live CA Trust Check:** Generates an RSA-2048 local Certificate Authority encrypted at rest via Android Keystore AES-GCM, exports the public `.crt` certificate to `Download/T4X-SUITE` via MediaStore (requiring zero storage permissions), and automatically checks Android's User CA trust store to confirm installation status.
 - **Inline Request & Response Interception:** Pause HTTP and inspected HTTPS traffic inline, modify raw headers or payloads with automatic `Content-Length` recalculation, or forward original bytes untouched.
 
@@ -99,7 +99,7 @@ T4xSuite is engineered with strict local-only boundaries, zero telemetry, and a 
 2. Tap **Generate CA** (or **Export CA certificate**) to save `T4X-SUITE-CA.crt` into `Download/T4X-SUITE`.
 3. Open your Android **Settings > Security & privacy > More security settings > Encryption & credentials > Install a certificate > CA certificate** (menu wording varies by device) and select `T4X-SUITE-CA.crt`.
 4. Return to **T4xSuite**—the status will automatically update to **CA stored & installed in Android**.
-5. Tap **Start proxy**, enable **HTTPS inspection** and **Request/Response interception** as needed, and start testing in the **Browser** tab.
+5. Choose **In-App Browser** (no VPN) and tap **Start proxy** to test inside T4xSuite—or switch to **External Apps (VPN)**, select **Brave**, **Chrome**, or any target APK, and tap **Start VPN & proxy** to intercept and modify external app traffic live.
 
 ---
 
@@ -108,10 +108,10 @@ T4xSuite is engineered with strict local-only boundaries, zero telemetry, and a 
 | Specification | Details |
 | :--- | :--- |
 | **Application Name** | T4xSuite (`dev.t4xsuite`) |
-| **Latest Release** | [v0.8.0](https://github.com/tausifzaman/T4xSuite/releases/latest) (`versionCode 8`) |
+| **Latest Release** | [v0.9.0](https://github.com/tausifzaman/T4xSuite/releases/latest) (`versionCode 9`) |
 | **Supported OS** | Android 10 (API 29) to Android 15 (API 35) |
 | **Root / Trackers** | **Non-Root** · **0 Trackers** · 100% Native Kotlin & Android Views |
-| **Manifest Permissions** | `android.permission.INTERNET` only (`allowBackup="false"`) |
+| **Manifest Permissions** | `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`, `POST_NOTIFICATIONS`, `BIND_VPN_SERVICE` (`allowBackup="false"`) |
 | **Cryptographic Storage** | Local CA private key encrypted at rest using Android Keystore AES-GCM |
 
 ---
