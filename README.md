@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.png" alt="T4xSuite Logo" width="112" height="112" />
+<img src="assets/logo.png" alt="T4xSuite Logo" width="84" />
 
 # T4xSuite
 
