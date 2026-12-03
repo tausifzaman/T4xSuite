@@ -8,11 +8,13 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
-import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.KeyManagerFactory
@@ -21,7 +23,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 
 /** Explicit browser-only local HTTP proxy; HTTPS decryption is disabled unless configured with a generated CA. */
-class LocalProxy(private val listener: Listener) {
+class LocalProxy(private val listener: Listener, spoolDirectory: java.io.File? = null) {
     interface Listener {
         fun changed()
         fun waiting(request: InterceptedRequest)
@@ -31,12 +33,15 @@ class LocalProxy(private val listener: Listener) {
     private val serial = AtomicLong()
     private val runningFlag = AtomicReference(false)
     private val historyLock = Any()
-    private val history = ArrayDeque<ProxyExchange>()
+    private var history = ExchangeHistory()
+    private val bodySpool = spoolDirectory?.let(::HistoryBodySpool)
+    @Volatile var historyGeneration = 0L
+        private set
     private val pending = ArrayBlockingQueue<InterceptedRequest>(16)
     private val pendingResponses = ArrayBlockingQueue<InterceptedResponse>(16)
     private val clients = java.util.Collections.synchronizedSet(mutableSetOf<Socket>())
     private val sockets = java.util.Collections.synchronizedSet(mutableSetOf<Socket>())
-    @Volatile private var io = Executors.newFixedThreadPool(12, daemon("t4xsuite-io"))
+    @Volatile private var io = ioPool()
     @Volatile private var acceptor = Executors.newSingleThreadExecutor(daemon("t4xsuite-listener"))
     @Volatile private var server: ServerSocket? = null
     @Volatile var interceptHttp: Boolean = false
@@ -46,29 +51,49 @@ class LocalProxy(private val listener: Listener) {
     @Volatile var tlsInspection: Boolean = false
         private set
     @Volatile private var caIdentity: CertificateAuthorityCore.Identity? = null
+    @Volatile private var socketProtector: ((Socket) -> Boolean)? = null
     @Volatile var port: Int = 0
         private set
     val running: Boolean get() = runningFlag.get()
 
-    fun start() {
+    /** Installs the active VPN's bypass hook for every new upstream socket. */
+    fun setSocketProtector(protector: ((Socket) -> Boolean)?) {
+        socketProtector = protector
+    }
+
+    @Synchronized fun start(inspectionCa: CertificateAuthorityCore.Identity? = null) {
         if (running) return
-        if (io.isShutdown) io = Executors.newFixedThreadPool(12, daemon("t4xsuite-io"))
+        if (io.isShutdown) io = ioPool()
         if (acceptor.isShutdown) acceptor = Executors.newSingleThreadExecutor(daemon("t4xsuite-listener"))
         val socket = ServerSocket()
         socket.reuseAddress = true
-        socket.bind(InetSocketAddress("127.0.0.1", 0), 32)
+        socket.bind(InetSocketAddress("127.0.0.1", 0), 64)
         server = socket
         port = socket.localPort
+        caIdentity = inspectionCa
+        tlsInspection = inspectionCa != null
         runningFlag.set(true)
-        synchronized(historyLock) { history.clear() }
+        synchronized(historyLock) { history.clear(); historyGeneration++; bodySpool?.clearAsync() }
+        val workers = io
         acceptor.submit {
-            while (running) {
+            while (running && server === socket) {
                 try {
                     val client = socket.accept()
-                    if (!running || clients.size >= 24) { client.close(); continue }
-                    clients.add(client)
-                    sockets.add(client)
-                    io.submit { try { handle(client) } finally { clients.remove(client); sockets.remove(client); runCatching { client.close() } } }
+                    val accepted = synchronized(clients) {
+                        if (!running || server !== socket || clients.size >= 64) false
+                        else { trackSocket(client); clients.add(client); true }
+                    }
+                    if (!accepted) { reject(client); continue }
+                    try {
+                        workers.execute {
+                            try { handle(client) }
+                            finally { clients.remove(client); sockets.remove(client); runCatching { client.close() } }
+                        }
+                    } catch (_: RejectedExecutionException) {
+                        clients.remove(client)
+                        sockets.remove(client)
+                        reject(client)
+                    }
                 } catch (_: Exception) {
                     if (running) listener.changed()
                 }
@@ -77,21 +102,27 @@ class LocalProxy(private val listener: Listener) {
         listener.changed()
     }
 
-    fun stop() {
+    @Synchronized fun stop() {
         if (!runningFlag.getAndSet(false)) return
-        server?.let { runCatching { it.close() } }
+        val oldServer = server
         server = null
         port = 0
         pending.toList().forEach { it.cancel() }
         pending.clear()
         pendingResponses.toList().forEach { it.cancel() }
         pendingResponses.clear()
-        sockets.toList().forEach { runCatching { it.close() } }
-        clients.toList().forEach { runCatching { it.close() } }
-        clients.clear()
-        sockets.clear()
-        acceptor.shutdownNow()
-        io.shutdownNow()
+        val oldAcceptor = acceptor
+        val oldIo = io
+        io = ioPool()
+        acceptor = Executors.newSingleThreadExecutor(daemon("t4xsuite-listener"))
+        val activeClients = synchronized(clients) { clients.toList().also { clients.clear() } }
+        val openSockets = synchronized(sockets) { sockets.toList().also { sockets.clear() } }
+        oldServer?.let { runCatching { it.close() } }
+        Thread({
+            (activeClients + openSockets).distinct().forEach { runCatching { it.close() } }
+            oldAcceptor.shutdownNow()
+            oldIo.shutdownNow()
+        }, "t4xsuite-proxy-stop").apply { isDaemon = true; start() }
         interceptHttp = false
         interceptResponses = false
         tlsInspection = false
@@ -125,12 +156,28 @@ class LocalProxy(private val listener: Listener) {
         listener.changed()
     }
 
-    fun history(): List<ProxyExchange> = synchronized(historyLock) { history.toList() }
+    fun history(): List<ProxyExchange> = synchronized(historyLock) { history.snapshot() }
+    fun historyExchange(id: Long): ProxyExchange? = synchronized(historyLock) { history.find(id) }
+    fun historyBytes(): Long = synchronized(historyLock) { history.retainedBytes }
+
+    /** Called only after a whole session has been validated on the session worker. */
+    fun restoreHistory(newestFirst: List<ProxyExchange>, expectedGeneration: Long): Int? {
+        val restored = ExchangeHistory()
+        newestFirst.asReversed().forEach { restored.add(it.copy(id = serial.incrementAndGet())) }
+        val count = synchronized(historyLock) {
+            if (historyGeneration != expectedGeneration) return null
+            history = restored
+            historyGeneration++
+            history.snapshot().size
+        }
+        listener.changed()
+        return count
+    }
     fun pending(): List<InterceptedRequest> = pending.toList().filter { it.isPending }
     fun pendingResponses(): List<InterceptedResponse> = pendingResponses.toList().filter { it.isPending }
 
     fun clearHistory() {
-        synchronized(historyLock) { history.clear() }
+        synchronized(historyLock) { history.clear(); historyGeneration++; bodySpool?.clearAsync() }
         listener.changed()
     }
 
@@ -160,28 +207,27 @@ class LocalProxy(private val listener: Listener) {
         if (interceptHttp) {
             val paused = InterceptedRequest(row, wire)
             row.state = ExchangeState.PAUSED
-            if (!pending.offer(paused)) { row.state = ExchangeState.FAILED; respond(client, 503, "Interception queue full"); listener.changed(); return }
+            if (!pending.offer(paused)) { row.state = ExchangeState.FAILED; respond(client, 503, "Interception queue full"); changed(row); return }
             listener.waiting(paused)
-            listener.changed()
+            changed(row)
             val decision = paused.await()
             pending.remove(paused)
             wire = when (decision) {
                 is Decision.Forward -> decision.request
-                Decision.Drop -> { respond(client, 451, "Request dropped in T4X-SUITE"); listener.changed(); return }
-                Decision.Timeout -> { respond(client, 504, "Request interception timed out"); listener.changed(); return }
+                Decision.Drop -> { respond(client, 451, "Request dropped in T4X-SUITE"); changed(row); return }
+                Decision.Timeout -> { respond(client, 504, "Request interception timed out"); changed(row); return }
             }
         }
         val edited = PlainHttpRequest.parse(wire.toByteArray(StandardCharsets.ISO_8859_1), original.scheme) ?: run {
-            row.state = ExchangeState.FAILED; respond(client, 400, "Invalid edited request"); listener.changed(); return
+            row.state = ExchangeState.FAILED; respond(client, 400, "Invalid edited request"); changed(row); return
         }
         row.request = edited.raw
         row.method = edited.method
         row.target = edited.target
         row.state = ExchangeState.CAPTURED
-        listener.changed()
+        changed(row)
         val started = System.nanoTime()
-        val upstream = connected ?: Socket()
-        if (connected == null) sockets.add(upstream)
+        val upstream = connected ?: openUpstreamSocket()
         try {
             val url = java.net.URI(edited.target)
             val host = url.host ?: throw java.io.IOException("Invalid host")
@@ -195,6 +241,7 @@ class LocalProxy(private val listener: Listener) {
                 if (response.size > PlainHttpRequest.MAX_HEAD) throw java.io.IOException("Response headers too large")
                 row.responseHeaders = response.toString(StandardCharsets.ISO_8859_1).take(PlainHttpRequest.MAX_HEAD)
                 row.status = responseStatus(response)
+                changed(row)
                 if (interceptResponses) relayInterceptedResponse(remote, client, response, edited.method, row)
                 else relayResponse(remote, client, response, edited.method).also { captured ->
                     if (captured != null) row.responseBody = captured
@@ -209,7 +256,7 @@ class LocalProxy(private val listener: Listener) {
             runCatching { upstream.close() }
             if (connected == null) sockets.remove(upstream)
             row.elapsedMs = (System.nanoTime() - started) / 1_000_000
-            listener.changed()
+            changed(row)
         }
     }
 
@@ -225,16 +272,15 @@ class LocalProxy(private val listener: Listener) {
             parsed.rawPath.isNotEmpty() || parsed.rawQuery != null || parsed.rawFragment != null ||
             !Regex("(?:[A-Za-z0-9.-]+|\\[[0-9A-Fa-f:.]+]):[0-9]{1,5}").matches(authority.orEmpty()) ||
             header.size > PlainHttpRequest.MAX_HEAD) {
-            row.state = ExchangeState.FAILED; respond(client, 400, "Invalid CONNECT target"); listener.changed(); return
+            row.state = ExchangeState.FAILED; respond(client, 400, "Invalid CONNECT target"); changed(row); return
         }
-        val upstream = Socket()
-        sockets.add(upstream)
+        val upstream = openUpstreamSocket()
         try {
             if (tlsInspection) {
                 inspectTls(client, upstream, host, parsed.port, row)
                 row.status = 200
                 if (row.state != ExchangeState.FAILED) row.state = ExchangeState.FORWARDED
-                listener.changed()
+                changed(row)
                 return
             }
             upstream.connect(InetSocketAddress(host, parsed.port), 8_000)
@@ -243,20 +289,23 @@ class LocalProxy(private val listener: Listener) {
             client.getOutputStream().flush()
             row.status = 200
             val relay = Executors.newFixedThreadPool(2, daemon("t4xsuite-tunnel"))
-            val a = relay.submit { copy(client, upstream) }
-            val b = relay.submit { copy(upstream, client) }
-            runCatching { a.get(5, java.util.concurrent.TimeUnit.MINUTES) }
-            runCatching { b.get(5, java.util.concurrent.TimeUnit.MINUTES) }
-            relay.shutdownNow()
+            try {
+                val a = relay.submit { copy(client, upstream) }
+                val b = relay.submit { copy(upstream, client) }
+                // An EOF half-closes only its destination; let the opposite direction drain.
+                a.get(5, TimeUnit.MINUTES)
+                b.get(5, TimeUnit.MINUTES)
+            } finally { relay.shutdownNow() }
             row.state = ExchangeState.FORWARDED
         } catch (_: Exception) {
             row.state = ExchangeState.FAILED
-            runCatching { respond(client, 502, "HTTPS tunnel unavailable") }
+            // Never inject plaintext HTTP into an already established TLS byte stream.
+            if (row.status != 200) runCatching { respond(client, 502, "HTTPS tunnel unavailable") }
         } finally {
             runCatching { upstream.close() }
             sockets.remove(upstream)
             row.elapsedMs = 0
-            listener.changed()
+            changed(row)
         }
     }
 
@@ -271,6 +320,7 @@ class LocalProxy(private val listener: Listener) {
                 sslParameters = sslParameters.apply {
                     endpointIdentificationAlgorithm = "HTTPS"
                     if (!host.contains(':')) serverNames = listOf(SNIHostName(host))
+                    applicationProtocols = arrayOf("http/1.1")
                 }
                 startHandshake()
             }
@@ -282,9 +332,11 @@ class LocalProxy(private val listener: Listener) {
             val managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keyStore, null) }
             val serverContext = SSLContext.getInstance("TLS").apply { init(managers.keyManagers, null, null) }
             client.getOutputStream().apply { write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray()); flush() }
+            row.status = 200
             browserTls = (serverContext.socketFactory.createSocket(client, host, client.port, false) as SSLSocket).apply {
                 useClientMode = false
                 soTimeout = 15_000
+                sslParameters = sslParameters.apply { applicationProtocols = arrayOf("http/1.1") }
                 startHandshake()
             }
             val request = readRequest(browserTls!!.getInputStream(), "https", host, port)
@@ -443,7 +495,7 @@ class LocalProxy(private val listener: Listener) {
         if (!pendingResponses.offer(paused)) throw java.io.IOException("Response interception queue full")
         row.state = ExchangeState.PAUSED
         listener.waiting(paused)
-        listener.changed()
+        changed(row)
         val decision = paused.await()
         pendingResponses.remove(paused)
         when (decision) {
@@ -547,24 +599,104 @@ class LocalProxy(private val listener: Listener) {
 
     private fun add(row: ProxyExchange) {
         synchronized(historyLock) {
-            if (history.size == 500) history.removeLast()
-            history.addFirst(row)
+            history.add(row)
         }
         listener.changed()
     }
+
+    private fun changed(row: ProxyExchange) {
+        spoolBodies(row)
+        synchronized(historyLock) { history.update(row) }
+        listener.changed()
+    }
+
+    private fun spoolBodies(row: ProxyExchange) {
+        val spool = bodySpool ?: return
+        synchronized(historyLock) {
+            if (history.find(row.id) == null) return
+            val request = row.request
+            val delimiter = if (request.contains("\r\n\r\n")) "\r\n\r\n" else "\n\n"
+            val split = request.indexOf(delimiter)
+            if (split >= 0 && row.requestBodySpool == null && !row.requestBodySpooling) {
+                val body = request.substring(split + delimiter.length).toByteArray(StandardCharsets.ISO_8859_1)
+                row.request = request.substring(0, split + delimiter.length)
+                if (body.isNotEmpty()) {
+                    row.requestBodySpooling = true
+                    spool.append(body).thenAccept { ref ->
+                        row.requestBodySpool = ref
+                        row.requestBodySpooling = false
+                        synchronized(historyLock) { history.update(row) }
+                        listener.changed()
+                    }
+                }
+            }
+            val response = row.responseBody
+            if (response.isNotEmpty() && row.responseBodySpool == null && !row.responseBodySpooling) {
+                row.responseBody = ByteArray(0)
+                row.responseBodySpooling = true
+                spool.append(response).thenAccept { ref ->
+                    row.responseBodySpool = ref
+                    row.responseBodySpooling = false
+                    synchronized(historyLock) { history.update(row) }
+                    listener.changed()
+                }
+            }
+        }
+    }
+
+    fun loadBody(ref: HistoryBodyRef): ByteArray = bodySpool?.read(ref) ?: ByteArray(0)
+
+    fun materialize(row: ProxyExchange): ProxyExchange = row.copy(
+        request = row.request + (row.requestBodySpool?.let { loadBody(it).toString(StandardCharsets.ISO_8859_1) } ?: ""),
+        responseBody = row.responseBodySpool?.let(::loadBody) ?: row.responseBody.copyOf(),
+    )
 
     private fun now(): String = java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(java.util.Date())
 
     private fun copy(from: Socket, to: Socket) {
         try {
+            val input = from.getInputStream()
+            val output = to.getOutputStream()
             val buffer = ByteArray(8192)
             while (running && !from.isClosed && !to.isClosed) {
-                val count = from.getInputStream().read(buffer)
+                val count = input.read(buffer)
                 if (count < 0) break
-                to.getOutputStream().apply { write(buffer, 0, count); flush() }
+                output.write(buffer, 0, count)
+                output.flush()
             }
-        } catch (_: Exception) { }
-        runCatching { to.shutdownOutput() }
+        } catch (error: Exception) {
+            // A failed direction cannot drain: release the peer reader instead of leaking a worker.
+            runCatching { from.close() }
+            runCatching { to.close() }
+            throw error
+        } finally { runCatching { to.shutdownOutput() } }
+    }
+
+    /** Admission caps all active/queued clients at 64; the executor queue is bounded too. */
+    private fun ioPool() = ThreadPoolExecutor(32, 32, 0L, TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue<Runnable>(64), daemon("t4xsuite-io"), ThreadPoolExecutor.AbortPolicy())
+
+    private fun trackSocket(socket: Socket): Socket = synchronized(sockets) {
+        if (!running) { socket.close(); throw java.io.IOException("Proxy stopped") }
+        sockets.add(socket)
+        socket
+    }
+
+    private fun openUpstreamSocket(): Socket {
+        val socket = Socket()
+        try {
+            val protector = socketProtector
+            if (protector != null && !protector(socket)) throw java.io.IOException("Could not protect upstream socket from VPN routing")
+            return trackSocket(socket)
+        } catch (failure: Throwable) {
+            runCatching { socket.close() }
+            throw failure
+        }
+    }
+
+    private fun reject(client: Socket) {
+        try { if (running) runCatching { respond(client, 503, "Proxy connection capacity exhausted") } }
+        finally { runCatching { client.close() } }
     }
 
     private fun daemon(name: String): ThreadFactory = ThreadFactory { runnable -> Thread(runnable, name).apply { isDaemon = true } }
