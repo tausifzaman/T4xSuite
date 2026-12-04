@@ -1,23 +1,26 @@
+
 <div align="center">
 
-<img src="assets/logo.png" alt="T4xSuite Logo" width="84" />
+<h3>
+  <img src="assets/logo.png" alt="" width="10%" align="middle" />&nbsp;&nbsp;<img src="assets/t4xsuite.svg" alt="T4xSuite - Open-Source Non-Root Android HTTP/HTTPS Intercepting Proxy & Burp Suite Mobile Alternative" title="T4xSuite Android Web Security Testing Workbench" width="68%" align="middle" />
+</h3>
 
-# T4xSuite
 
-**Open-Source, Non-Root Android HTTP/HTTPS Intercepting Proxy, AI Security Assistant & HTTP Repeater**
+**Open-Source Android Pentesting Suite — HTTP/HTTPS Intercepting Proxy, Repeater & AI Security Assistant**
 
 [![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-D6B56D?style=flat&logo=android&logoColor=D6B56D&labelColor=080A0E)](https://github.com/tausifzaman/T4xSuite/releases/latest)
 [![VirusTotal Clean](https://img.shields.io/badge/VirusTotal-0%2F65%20Clean-55C99A?style=flat&logo=virustotal&logoColor=55C99A&labelColor=080A0E)](https://www.virustotal.com/gui/file/a45a7d8f99d3d790da06518fb5218c65add116c99027364753cc56b3eb5342aa?nocache=1)
 [![Open Source](https://img.shields.io/badge/Open%20Source-GitHub-080A0E?style=flat&logo=github&logoColor=D6B56D&labelColor=555555)](https://github.com/tausifzaman/T4xSuite)
 [![Android 10+](https://img.shields.io/badge/Android-10%2B%20(API%2029--35)-080A0E?style=flat&logo=android&logoColor=D6B56D&labelColor=555555)](https://github.com/tausifzaman/T4xSuite/releases/latest)
 
+
 </div>
 
 ---
 
-## Overview
+## Introduction
 
-**T4xSuite** (in-app header: **T4X SUITE**) is a free, **open-source**, **non-root** native Android web security testing workbench built as a lightweight **Burp Suite mobile alternative** for bug bounty hunters, penetration testers, security researchers, and Android developers.
+**T4xSuite** is a free, **open-source**, **non-root** native Android web security testing workbench built as a lightweight **Burp Suite mobile alternative** for bug bounty hunters, penetration testers, security researchers, and Android developers.
 
 It combines an isolated testing browser, a **Dual-Mode** loopback HTTP/HTTPS MITM proxy (working both **without VPN** for the built-in browser and **with an optional per-app local VPN** for third-party browsers like Brave/Chrome and external APKs), inline request/response interception, disk-spooled high-capacity traffic history, a multi-tab raw HTTP/1.1 Repeater with Decoder/Comparer/Intruder tools, and a **Native AI Security Assistant** (`@history`, `@repeater`, `@proxy`) directly on your Android device—with **zero root required**, **zero trackers**, and **no desktop PC**.
 
@@ -27,28 +30,19 @@ It combines an isolated testing browser, a **Dual-Mode** loopback HTTP/HTTPS MIT
 
 1. Visit the **[GitHub Releases](https://github.com/tausifzaman/T4xSuite/releases/latest)** page.
 2. Download the latest `T4xSuite.apk` file under **Assets**.
-3. Open the APK on your Android device (Android 10 / API 29 or newer) and tap **Install** (enable *Install from unknown sources* if prompted).
 
-You can also check for new releases anytime directly inside the app via **About > Check update**, which opens an OBSIDIAN release dialog with Markdown changelogs and direct in-app APK download.
+> You can also check for new releases anytime directly inside the app via **About > Check update**
 
 
 ## Screenshots
 
 <div align="center">
-
-| Browser & Smart Search | Proxy & User CA Lab |
-| :---: | :---: |
-| <img src="assets/browser.jpg" alt="T4xSuite Testing Browser and Smart Address Bar" width="270" /> | <img src="assets/proxy2.jpg" alt="T4xSuite Loopback HTTP/HTTPS Proxy and CA Detection" width="270" /> |
-
-| Traffic History | About & Update Checker |
-| :---: | :---: |
-| <img src="assets/history.jpg" alt="T4xSuite Live HTTP/HTTPS Traffic History" width="270" /> | <img src="assets/about.jpg" alt="T4xSuite About, Setup Tutorial and GitHub Release Checker" width="270" /> |
-
-| Raw HTTP Repeater |
-| :---: |
-| <img src="assets/repeater.jpg" alt="T4xSuite Standalone Raw HTTP/1.1 Repeater" width="580" /> |
+  <img src="assets/1.jpg" alt="T4xSuite Isolated Testing Browser, Selected-App VPN Proxy, and Live HTTP/HTTPS Traffic History" width="100%" />
+  <img src="assets/2.jpg" alt="T4xSuite Multi-Tab Raw HTTP Repeater, Native AI Security Assistant, and About Screen" width="100%" />
+</p>
 
 </div>
+
 
 ---
 
