@@ -6,10 +6,10 @@
 
 **Open-Source, Non-Root Android HTTP/HTTPS Intercepting Proxy, AI Security Assistant & HTTP Repeater**
 
-[![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-080A0E?style=for-the-badge&logo=android&logoColor=D6B56D&color=D6B56D&labelColor=080A0E)](https://github.com/tausifzaman/T4xSuite/releases/latest)
-[![VirusTotal Clean](https://img.shields.io/badge/VirusTotal-0%2F65%20Clean-080A0E?style=for-the-badge&logo=virustotal&logoColor=55C99A&color=55C99A&labelColor=080A0E)](https://www.virustotal.com/gui/file/a45a7d8f99d3d790da06518fb5218c65add116c99027364753cc56b3eb5342aa?nocache=1)
-[![Open Source](https://img.shields.io/badge/Open%20Source-GitHub-080A0E?style=for-the-badge&logo=github&logoColor=D6B56D)](https://github.com/tausifzaman/T4xSuite)
-[![Android 10+](https://img.shields.io/badge/Android-10%2B%20(API%2029--35)-080A0E?style=for-the-badge&logo=android&logoColor=D6B56D)](https://github.com/tausifzaman/T4xSuite/releases/latest)
+[![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-D6B56D?style=flat&logo=android&logoColor=D6B56D&labelColor=080A0E)](https://github.com/tausifzaman/T4xSuite/releases/latest)
+[![VirusTotal Clean](https://img.shields.io/badge/VirusTotal-0%2F65%20Clean-55C99A?style=flat&logo=virustotal&logoColor=55C99A&labelColor=080A0E)](https://www.virustotal.com/gui/file/a45a7d8f99d3d790da06518fb5218c65add116c99027364753cc56b3eb5342aa?nocache=1)
+[![Open Source](https://img.shields.io/badge/Open%20Source-GitHub-080A0E?style=flat&logo=github&logoColor=D6B56D&labelColor=555555)](https://github.com/tausifzaman/T4xSuite)
+[![Android 10+](https://img.shields.io/badge/Android-10%2B%20(API%2029--35)-080A0E?style=flat&logo=android&logoColor=D6B56D&labelColor=555555)](https://github.com/tausifzaman/T4xSuite/releases/latest)
 
 </div>
 
