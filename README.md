@@ -1,4 +1,3 @@
-
 <div align="center">
 
 <h3>
@@ -9,7 +8,7 @@
 **Open-Source Android Pentesting Suite — HTTP/HTTPS Intercepting Proxy, Repeater & AI Security Assistant**
 
 [![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-D6B56D?style=flat&logo=android&logoColor=D6B56D&labelColor=080A0E)](https://github.com/tausifzaman/T4xSuite/releases/latest)
-[![VirusTotal Clean](https://img.shields.io/badge/VirusTotal-0%2F65%20Clean-55C99A?style=flat&logo=virustotal&logoColor=55C99A&labelColor=080A0E)](https://www.virustotal.com/gui/file/a45a7d8f99d3d790da06518fb5218c65add116c99027364753cc56b3eb5342aa?nocache=1)
+[![VirusTotal Clean](https://img.shields.io/badge/VirusTotal-0%2F65%20Clean-55C99A?style=flat&logo=virustotal&logoColor=55C99A&labelColor=080A0E)](https://www.virustotal.com/gui/file/665ef585a89b4d1dfeb998901dce6f20a71eeba9afb551f662d4ea2a8f4852e1?nocache=1)
 [![Open Source](https://img.shields.io/badge/Open%20Source-GitHub-080A0E?style=flat&logo=github&logoColor=D6B56D&labelColor=555555)](https://github.com/tausifzaman/T4xSuite)
 [![Android 10+](https://img.shields.io/badge/Android-10%2B%20(API%2029--35)-080A0E?style=flat&logo=android&logoColor=D6B56D&labelColor=555555)](https://github.com/tausifzaman/T4xSuite/releases/latest)
 
@@ -22,7 +21,7 @@
 
 **T4xSuite** is a free, **open-source**, **non-root** native Android web security testing workbench built as a lightweight **Burp Suite mobile alternative** for bug bounty hunters, penetration testers, security researchers, and Android developers.
 
-It combines an isolated testing browser, a **Dual-Mode** loopback HTTP/HTTPS MITM proxy (working both **without VPN** for the built-in browser and **with an optional per-app local VPN** for third-party browsers like Brave/Chrome and external APKs), inline request/response interception, disk-spooled high-capacity traffic history, a multi-tab raw HTTP/1.1 Repeater with Decoder/Comparer/Intruder tools, and a **Native AI Security Assistant** (`@history`, `@repeater`, `@proxy`) directly on your Android device—with **zero root required**, **zero trackers**, and **no desktop PC**.
+It combines an isolated testing browser, a **Dual-Mode** loopback HTTP/HTTPS MITM proxy (working both **without VPN** for the built-in browser and **with an optional per-app local VPN** for third-party browsers like Brave/Chrome and external APKs), inline request/response interception, disk-spooled high-capacity traffic history, a multi-tab raw HTTP/1.1 Repeater with Decoder/Comparer/Intruder tools, and a **Native AI Security Assistant** directly on your Android device—with **zero root required**, **zero trackers**, and **no desktop PC**.
 
 ---
 
@@ -52,8 +51,8 @@ T4xSuite is engineered with strict local-only boundaries, zero telemetry, and a 
 
 | Audit Check | Status / Details |
 | :--- | :--- |
-| **VirusTotal Scan** | **[0 Detections — 100% Clean](https://www.virustotal.com/gui/file/a45a7d8f99d3d790da06518fb5218c65add116c99027364753cc56b3eb5342aa?nocache=1)** |
-| **APK SHA-256** | `a45a7d8f99d3d790da06518fb5218c65add116c99027364753cc56b3eb5342aa` |
+| **VirusTotal Scan** | **[0 Detections — 100% Clean](https://www.virustotal.com/gui/file/665ef585a89b4d1dfeb998901dce6f20a71eeba9afb551f662d4ea2a8f4852e1?nocache=1)** |
+| **APK SHA-256** | `665ef585a89b4d1dfeb998901dce6f20a71eeba9afb551f662d4ea2a8f4852e1` |
 | **Root Requirement** | **Non-Root** (works out of the box on stock, locked-bootloader Android devices) |
 | **Trackers & Analytics** | **0 Trackers** (no Firebase, Google Analytics, Crashlytics, AdMob, or telemetry SDKs) |
 | **AI & API Key Privacy** | **BYOK (Bring Your Own Key):** Connects directly to your configured OpenAI, OpenAI-Compatible, or Anthropic endpoint; API keys are encrypted locally via Android Keystore (`AES-GCM`), `Mask Auth` redacts sensitive headers by default, and AI outputs never auto-send requests |
@@ -82,6 +81,7 @@ T4xSuite is engineered with strict local-only boundaries, zero telemetry, and a 
 - **Per-App Local VPN Mode (Third-Party Browsers & APKs):** Route traffic from external browsers (**Brave**, **Chrome**, **Firefox**, etc.) and user-selected third-party APKs (via a searchable app picker with loading spinner) into the same MITM proxy without root—powered by an isolated IPv4 local `VpnService`, single-thread NIO `Selector` bridge, in-process Fake-IP DNS, and automatic QUIC-to-TCP fallback.
 - **Opt-In HTTPS Inspection & Live CA Trust Check:** Generates an RSA-2048 local Certificate Authority encrypted at rest via Android Keystore AES-GCM, exports the public `.crt` certificate to `Download/T4X-SUITE` via MediaStore (requiring zero storage permissions), automatically checks Android's User CA trust store, and auto-enables HTTPS inspection on proxy start when installed.
 - **Inline Request & Response Interception:** Pause HTTP and inspected HTTPS traffic inline, modify raw headers or payloads with automatic `Content-Length` recalculation, or forward original bytes untouched.
+- **Burp-Style Match & Replace Rules:** Automatically rewrite HTTP and inspected HTTPS requests/responses on the fly across 7 rule types (`Request header`, `Request body`, `Response header`, `Response body`, `Request param name`, `Request param value`, `Request first line`) with literal or regex matching, blank-match header injection, and automatic `Content-Length` repair.
 
 ### 4. Multi-Tab HTTP/1.1 Repeater & Security Toolkit
 - **Multi-Session Tabs & Landscape Split Workspace (`Rotate`):** Run up to 8 independent Repeater sessions (`1`, `2`, `3`, `+`) with safe tab-close triggers, switch cleanly between Request and Response in Portrait mode, or toggle **Rotate** for a full-screen 50/50 side-by-side split view with a draggable/resizable floating HTTP keypad and physical OTG keyboard shortcuts (`Ctrl+Enter` / `F5` to send).
@@ -91,6 +91,12 @@ T4xSuite is engineered with strict local-only boundaries, zero telemetry, and a 
 ### 5. Disk-Spooled Traffic History, Split Filtering & Session Save/Load
 - **Zero-ANR Disk-Spooled Inspector & Session Persistence:** Offloads heavy request/response bodies to an app-private background cache spool (`cacheDir/t4x_history_spool`) while retaining up to 10,000 newest-first metadata records (48 MiB budget) with async 30-card batch rendering, split **`Request | Response`** detail tabs, sensitive header masking (`Set-Cookie`, `WWW-Authenticate`), one-tap **Send to Repeater**, and zero-permission Storage Access Framework **Save / Load Session** support.
 - **Split Include & Exclude Filter Modal:** Filter traffic live with dedicated **Include** (emerald) and **Exclude** (coral) tabs featuring slim auto-apply toggle chips (`2×2` quick asset/noise toggles, `CONNECT` tunnels hidden by default with context-aware notes, tracker exclusions, status codes `1xx`–`5xx`, MIME chips `JS`/`JSON`/`GRAPHQL`, and wildcard domain/URL rules) plus full-body keyword search and an offline `.har` review viewer.
+
+### 6. Modular HUB Workbench & GitHub `.t4x` Store
+- **Tools, Payloads & Wiki in One Native Tab:** Extend T4xSuite without APKs or heavy runtimes using lightweight `.t4x` JSON modules—featuring built-in **Certificate Subdomain Finder**, **JavaScript Endpoint & Secret Review** (with offline History JS inspection), curated **OWASP SQLi Payload Packs** (1-tap Repeater & Intruder handoffs), and offline pentest **Wiki** playbooks.
+- **GitHub Store & Local `.t4x` Import:** Browse, install, and update community or custom `.t4x` tools directly from the integrated GitHub Store (with ETag caching) or import local `.t4x` modules via Android's document picker.
+
+> **Explore Full Documentation:** Want a complete walkthrough of every module, workflow, and `.t4x` authoring guide? Visit the **[T4xSuite Official Wiki](https://github.com/tausifzaman/T4xSuite/wiki)**.
 
 ---
 
@@ -109,7 +115,7 @@ T4xSuite is engineered with strict local-only boundaries, zero telemetry, and a 
 | Specification | Details |
 | :--- | :--- |
 | **Application Name** | T4xSuite (`dev.t4xsuite`) |
-| **Latest Release** | [v1.0.0](https://github.com/tausifzaman/T4xSuite/releases/latest) (`versionCode 10`) |
+| **Latest Release** | [v1.1.0](https://github.com/tausifzaman/T4xSuite/releases/latest) (`versionCode 11`) |
 | **Supported OS** | Android 10 (API 29) to Android 15 (API 35) |
 | **Root / Trackers** | **Non-Root** · **0 Trackers** · 100% Native Kotlin & Android Views |
 | **AI Assistant Engine** | BYOK Multi-Provider (`OpenAI` Responses/Chat, `OpenAI-Compatible`, `Anthropic` Messages) · Keystore-Encrypted Keys |
