@@ -8,7 +8,7 @@
 **Open-Source Android Pentesting Suite — HTTP/HTTPS Intercepting Proxy, Repeater & AI Security Assistant**
 
 [![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-D6B56D?style=flat&logo=android&logoColor=D6B56D&labelColor=080A0E)](https://github.com/tausifzaman/T4xSuite/releases/latest)
-[![VirusTotal Clean](https://img.shields.io/badge/VirusTotal-0%2F65%20Clean-55C99A?style=flat&logo=virustotal&logoColor=55C99A&labelColor=080A0E)](https://www.virustotal.com/gui/file/fd0b973cce20c37264b879a802dc87e796fc6bdc089ba7639f1fca549bf150e1?nocache=1)
+[![VirusTotal Clean](https://img.shields.io/badge/VirusTotal-0%2F65%20Clean-55C99A?style=flat&logo=virustotal&logoColor=55C99A&labelColor=080A0E)](https://www.virustotal.com/gui/file/eb45b54fb3bab8050bdd1f48984dcf0dcc26b17fdd1318833f275fe6fa1d6fae?nocache=1)
 [![Open Source](https://img.shields.io/badge/Open%20Source-GitHub-080A0E?style=flat&logo=github&logoColor=D6B56D&labelColor=555555)](https://github.com/tausifzaman/T4xSuite)
 [![Android 10+](https://img.shields.io/badge/Android-10%2B%20(API%2029--35)-080A0E?style=flat&logo=android&logoColor=D6B56D&labelColor=555555)](https://github.com/tausifzaman/T4xSuite/releases/latest)
 
@@ -50,8 +50,8 @@ T4xSuite is engineered with strict local-only boundaries, zero telemetry, and a 
 
 | Audit Check | Status / Details |
 | :--- | :--- |
-| **VirusTotal Scan** | **[0 Detections — 100% Clean](https://www.virustotal.com/gui/file/fd0b973cce20c37264b879a802dc87e796fc6bdc089ba7639f1fca549bf150e1?nocache=1)** |
-| **APK SHA-256** | `fd0b973cce20c37264b879a802dc87e796fc6bdc089ba7639f1fca549bf150e1` |
+| **VirusTotal Scan** | **[0 Detections — 100% Clean](https://www.virustotal.com/gui/file/eb45b54fb3bab8050bdd1f48984dcf0dcc26b17fdd1318833f275fe6fa1d6fae?nocache=1)** |
+| **APK SHA-256** | `eb45b54fb3bab8050bdd1f48984dcf0dcc26b17fdd1318833f275fe6fa1d6fae` |
 | **Root Requirement** | **Non-Root** (works out of the box on stock, locked-bootloader Android devices) |
 | **Trackers & Analytics** | **0 Trackers** (no Firebase, Google Analytics, Crashlytics, AdMob, or telemetry SDKs) |
 | **AI & API Key Privacy** | **BYOK (Bring Your Own Key):** Connects directly to your configured OpenAI, OpenAI-Compatible, or Anthropic endpoint; API keys are encrypted locally via Android Keystore (`AES-GCM`), `Mask Auth` redacts sensitive headers by default, and AI outputs never auto-send requests |
@@ -77,18 +77,18 @@ T4xSuite is engineered with strict local-only boundaries, zero telemetry, and a 
 
 ### 3. Dual-Mode Non-Root HTTP/HTTPS Intercepting Proxy (In-App & External Apps)
 - **No-VPN Mode (Built-In Browser):** Binds strictly to `127.0.0.1` on an ephemeral port (handling up to 64 concurrent connections and 32 I/O workers with explicit HTTP/1.1 ALPN negotiation) to intercept T4xSuite's built-in browser with **zero VPN service** and zero root privileges.
-- **Per-App Local VPN Mode (Third-Party Browsers & APKs):** Route traffic from external browsers (**Brave**, **Chrome**, **Firefox**, etc.) and user-selected third-party APKs (via a searchable app picker with loading spinner) into the same MITM proxy without root—powered by an isolated IPv4 local `VpnService`, single-thread NIO `Selector` bridge, in-process Fake-IP DNS, and automatic QUIC-to-TCP fallback.
+- **Per-App Local VPN Mode (Third-Party Browsers & APKs):** Route traffic from external browsers (**Brave**, **Chrome**, **Firefox**, etc.) and user-selected third-party APKs (via a searchable app picker with loading spinner) into the same MITM proxy without root—powered by a native Rust & Kotlin local `VpnService` engine, in-process Fake-IP DNS, IPv6 fast-fallback (`::/0`) with dual-stack upstream dialing, and automatic QUIC-to-TCP fallback.
 - **Opt-In HTTPS Inspection & Live CA Trust Check:** Generates an RSA-2048 local Certificate Authority encrypted at rest via Android Keystore AES-GCM, exports the public `.crt` certificate to `Download/T4X-SUITE` via MediaStore (requiring zero storage permissions), automatically checks Android's User CA trust store, and auto-enables HTTPS inspection on proxy start when installed.
 - **Inline Request & Response Interception:** Pause HTTP and inspected HTTPS traffic inline, modify raw headers or payloads with automatic `Content-Length` recalculation, or forward original bytes untouched.
 - **Burp-Style Match & Replace Rules:** Automatically rewrite HTTP and inspected HTTPS requests/responses on the fly across 7 rule types (`Request header`, `Request body`, `Response header`, `Response body`, `Request param name`, `Request param value`, `Request first line`) with literal or regex matching, blank-match header injection, and automatic `Content-Length` repair.
 
 ### 4. Multi-Tab HTTP/1.1 Repeater & Security Toolkit
 - **Multi-Session Tabs & Landscape Split Workspace (`Rotate`):** Run up to 8 independent Repeater sessions (`1`, `2`, `3`, `+`) with safe tab-close triggers, switch cleanly between Request and Response in Portrait mode, or toggle **Rotate** for a full-screen 50/50 side-by-side split view with a draggable/resizable floating HTTP keypad and physical OTG keyboard shortcuts (`Ctrl+Enter` / `F5` to send).
-- **Auto cURL-to-Raw-HTTP & Instant 4-Mode Response Viewer (`Pretty | Raw | Hex | Render`):** Paste any `curl` command or type header-only requests directly without manual blank-line formatting, and inspect syntax-highlighted Pretty/Raw text, Hex dumps, or safe native Image renders with zero lag.
+- **Auto cURL-to-Raw-HTTP, IPv6 URLs & Instant 4-Mode Response Viewer (`Pretty | Raw | Hex | Render`):** Paste any `curl` command, send requests to bracketed IPv6 targets (e.g. `http://[::1]/`), and inspect syntax-highlighted Pretty/Raw text (with native Rust **Brotli (`br`)**, **Zstd**, Gzip, and Deflate decompression plus streaming prefix previews for large payloads), Hex dumps, or safe native Image renders with zero lag.
 - **Built-in Decoder, Comparer & Intruder Lite:** Encode/decode Base64, URL, HTML, Hex, Unicode, and Gzip or inspect/tamper JWT tokens in **Decoder**; diff requests/responses line-by-line in **Comparer**; run `§marker§` Number Range or Wordlist fuzzing in **Intruder**; and copy any request as `cURL` or `Python requests` in one tap.
 
 ### 5. Disk-Spooled Traffic History, Split Filtering & Session Save/Load
-- **Zero-ANR Disk-Spooled Inspector & Session Persistence:** Offloads heavy request/response bodies to an app-private background cache spool (`cacheDir/t4x_history_spool`) while retaining up to 10,000 newest-first metadata records (48 MiB budget) with async 30-card batch rendering, split **`Request | Response`** detail tabs, sensitive header masking (`Set-Cookie`, `WWW-Authenticate`), one-tap **Send to Repeater**, and zero-permission Storage Access Framework **Save / Load Session** support.
+- **Zero-ANR Disk-Spooled Inspector & Session Persistence:** Offloads heavy request/response bodies up to `16 MiB` into a bounded `64 MiB` A/B rotating cache spool (`cacheDir`) with `64 KiB` scroll-on-demand chunk loading (`256 KiB` sliding window), retaining up to 10,000 newest-first metadata records (48 MiB budget) with async 30-card batch rendering, split **`Request | Response`** detail tabs with full unmasked headers (`Set-Cookie`, `Cookie`, `Authorization`), post-stop body inspection, one-tap **Send to Repeater**, and zero-permission Storage Access Framework **Save / Load Session** support.
 - **Split Include & Exclude Filter Modal:** Filter traffic live with dedicated **Include** (emerald) and **Exclude** (coral) tabs featuring slim auto-apply toggle chips (`2×2` quick asset/noise toggles, Auto-pruning of superseded `CONNECT` tunnels, tracker exclusions, status codes `1xx`–`5xx`, MIME chips `JS`/`JSON`/`GRAPHQL`, and wildcard domain/URL rules) plus full-body keyword search and an offline `.har` review viewer.
 
 ### 6. Modular HUB Workbench & GitHub `.t4x` Store
@@ -116,11 +116,11 @@ T4xSuite is engineered with strict local-only boundaries, zero telemetry, and a 
 | Specification | Details |
 | :--- | :--- |
 | **Application Name** | T4xSuite (`dev.t4xsuite`) |
-| **Latest Release** | [v1.2.0](https://github.com/tausifzaman/T4xSuite/releases/latest) (`versionCode 12`) |
+| **Latest Release** | [v1.3.0](https://github.com/tausifzaman/T4xSuite/releases/latest) (`versionCode 13`) |
 | **Supported OS** | Android 10 (API 29) to Android 15 (API 35) |
 | **Root / Trackers** | **Non-Root** · **0 Trackers** · Native Kotlin, Android Views & Rust (libt4x_core.so) Core  |
 | **AI Assistant Engine** | BYOK Multi-Provider (`OpenAI` Responses/Chat, `OpenAI-Compatible`, `Anthropic` Messages) · Keystore-Encrypted Keys |
-| **Storage & Spooling** | App-private disk body spool (`cacheDir`) + 10,000-exchange / 48 MiB metadata ring buffer |
+| **Storage & Spooling** | Bounded `64 MiB` A/B rotating disk body spool (`16 MiB` per-body streaming cap, `64 KiB` windowed reader) + 10,000-exchange / 48 MiB metadata ring buffer |
 | **Manifest Permissions** | `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`, `POST_NOTIFICATIONS`, `BIND_VPN_SERVICE` (`allowBackup="false"`) |
 | **Cryptographic Storage** | Local CA private key and AI API keys encrypted at rest using Android Keystore AES-GCM |
 
