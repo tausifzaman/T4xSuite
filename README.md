@@ -10,7 +10,7 @@
 [![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-D6B56D?style=flat&logo=android&logoColor=D6B56D&labelColor=080A0E)](https://github.com/tausifzaman/T4xSuite/releases/latest)
 [![VirusTotal Clean](https://img.shields.io/badge/VirusTotal-0%2F65%20Clean-55C99A?style=flat&logo=virustotal&logoColor=55C99A&labelColor=080A0E)](https://www.virustotal.com/gui/file/aa577ba44ac9984f51e37ea49dfb9055240045cd9bd83e3f192918a1a11d09c4?nocache=1)
 [![Open Source](https://img.shields.io/badge/Open%20Source-GitHub-080A0E?style=flat&logo=github&logoColor=D6B56D&labelColor=555555)](https://github.com/tausifzaman/T4xSuite)
-[![Android 10+](https://img.shields.io/badge/Android-10%2B%20(API%2029--35)-080A0E?style=flat&logo=android&logoColor=D6B56D&labelColor=555555)](https://github.com/tausifzaman/T4xSuite/releases/latest)
+[![Android 10+](https://img.shields.io/badge/Android-10--15%20-080A0E?style=flat&logo=android&logoColor=D6B56D&labelColor=555555)](https://github.com/tausifzaman/T4xSuite/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/tausifzaman/T4xSuite/total?style=flat&logo=github&logoColor=D6B56D&label=Downloads&labelColor=0F141D&color=D6B56D)](https://github.com/tausifzaman/T4xSuite/releases)
 
 
