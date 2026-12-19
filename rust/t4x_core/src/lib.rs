@@ -1,20 +1,357 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[cfg(any(test, target_os = "linux"))]
+mod codec_fixtures;
+mod protocols;
+mod reactor_bridge;
 mod vpn_engine;
 
 use aho_corasick::AhoCorasickBuilder;
+use brotli_decompressor::{Allocator, SliceWrapper, SliceWrapperMut};
 use jni::objects::{JBooleanArray, JByteArray, JIntArray, JLongArray, JObject, JString};
 use jni::sys::{jboolean, jbyteArray, jint, jintArray, jobjectArray};
 use jni::JNIEnv;
 use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::fs::File;
+use std::io::{Cursor, Read};
 use std::os::unix::fs::FileExt;
 use std::ptr;
+use std::rc::Rc;
+
+// The unwind must stop inside the extern function. Each call owns its temporary
+// state and returns its existing failure sentinel. Never drop a panicking payload
+// outside the guard, even if a dependency uses a custom panic type.
+fn jni_guard<T>(fallback: T, call: impl FnOnce() -> T) -> T {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    match catch_unwind(AssertUnwindSafe(call)) {
+        Ok(value) => value,
+        Err(payload) => {
+            if let Err(nested) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
+                std::mem::forget(nested);
+            }
+            fallback
+        }
+    }
+}
 
 const MAX_SPAN: usize = 2 * 1024 * 1024;
 const MAX_JSON: usize = 64 * 1024 * 1024;
+// Includes transient old/new Brotli ring buffers and tables; independent of output.
+const MAX_BROTLI_WORKSPACE: usize = 8 * 1024 * 1024;
+
+#[derive(Default)]
+struct DecodeMemory<T>(Vec<T>);
+impl<T> SliceWrapper<T> for DecodeMemory<T> {
+    fn slice(&self) -> &[T] {
+        &self.0
+    }
+}
+impl<T> SliceWrapperMut<T> for DecodeMemory<T> {
+    fn slice_mut(&mut self) -> &mut [T] {
+        &mut self.0
+    }
+}
+
+struct DecodeAllocator(Rc<Cell<usize>>);
+impl<T: Default + Clone> Allocator<T> for DecodeAllocator {
+    type AllocatedMemory = DecodeMemory<T>;
+    fn alloc_cell(&mut self, len: usize) -> DecodeMemory<T> {
+        let Some(bytes) = len.checked_mul(std::mem::size_of::<T>()) else {
+            return DecodeMemory::default();
+        };
+        if bytes > self.0.get() {
+            return DecodeMemory::default();
+        }
+        let mut buffer = Vec::new();
+        if buffer.try_reserve_exact(len).is_err() {
+            return DecodeMemory::default();
+        }
+        buffer.resize(len, T::default());
+        self.0.set(self.0.get() - bytes);
+        DecodeMemory(buffer)
+    }
+    fn free_cell(&mut self, memory: DecodeMemory<T>) {
+        self.0
+            .set(self.0.get() + memory.0.len() * std::mem::size_of::<T>());
+    }
+}
+
+fn decompress_brotli(data: &[u8], limit: usize) -> Option<Vec<u8>> {
+    use brotli_decompressor::{BrotliDecompressStream, BrotliResult, BrotliState};
+    let remaining = Rc::new(Cell::new(MAX_BROTLI_WORKSPACE));
+    // Strict RFC Brotli excludes the nonstandard up-to-1-GiB large-window extension.
+    let mut state = BrotliState::new_strict(
+        DecodeAllocator(remaining.clone()),
+        DecodeAllocator(remaining.clone()),
+        DecodeAllocator(remaining),
+    );
+    let mut available_in = data.len();
+    let mut input_offset = 0;
+    let mut total_out = 0;
+    let mut output = Vec::with_capacity(limit.min(8192));
+    let mut chunk = [0u8; 8192];
+    loop {
+        let mut available_out = chunk.len().min(limit - output.len() + 1);
+        let mut offset = 0;
+        let result = BrotliDecompressStream(
+            &mut available_in,
+            &mut input_offset,
+            data,
+            &mut available_out,
+            &mut offset,
+            &mut chunk,
+            &mut total_out,
+            &mut state,
+        );
+        if output.len().checked_add(offset)? > limit {
+            return None;
+        }
+        output.extend_from_slice(&chunk[..offset]);
+        match result {
+            BrotliResult::ResultSuccess => return (available_in == 0).then_some(output),
+            BrotliResult::NeedsMoreOutput if offset > 0 => {}
+            _ => return None,
+        }
+    }
+}
+
+fn decompress_brotli_prefix(data: &[u8], limit: usize) -> Option<Vec<u8>> {
+    use brotli_decompressor::{BrotliDecompressStream, BrotliResult, BrotliState};
+    let remaining = Rc::new(Cell::new(MAX_BROTLI_WORKSPACE));
+    let mut state = BrotliState::new_strict(
+        DecodeAllocator(remaining.clone()),
+        DecodeAllocator(remaining.clone()),
+        DecodeAllocator(remaining),
+    );
+    let mut available_in = data.len();
+    let mut input_offset = 0;
+    let mut total_out = 0;
+    let mut output = Vec::with_capacity(limit.min(8192));
+    let mut chunk = [0u8; 8192];
+    loop {
+        if output.len() == limit {
+            return Some(output);
+        }
+        let mut available_out = chunk.len().min(limit - output.len());
+        let mut offset = 0;
+        let result = BrotliDecompressStream(
+            &mut available_in,
+            &mut input_offset,
+            data,
+            &mut available_out,
+            &mut offset,
+            &mut chunk,
+            &mut total_out,
+            &mut state,
+        );
+        output.extend_from_slice(&chunk[..offset]);
+        match result {
+            BrotliResult::ResultSuccess => return (!output.is_empty()).then_some(output),
+            BrotliResult::NeedsMoreOutput if output.len() == limit => return Some(output),
+            BrotliResult::NeedsMoreOutput => {}
+            BrotliResult::NeedsMoreInput if !output.is_empty() => return Some(output),
+            BrotliResult::ResultFailure => return None,
+            _ => return None,
+        }
+    }
+}
+
+fn bounded_read(mut decoder: impl Read, limit: usize) -> Option<Vec<u8>> {
+    let mut output = Vec::with_capacity(limit.min(8192));
+    let mut chunk = [0u8; 8192];
+    loop {
+        let read_limit = chunk.len().min(limit - output.len() + 1);
+        let count = decoder.read(&mut chunk[..read_limit]).ok()?;
+        if count == 0 {
+            return Some(output);
+        }
+        if output.len().checked_add(count)? > limit {
+            return None;
+        }
+        output.extend_from_slice(&chunk[..count]);
+    }
+}
+
+fn bounded_read_prefix(mut decoder: impl Read, limit: usize) -> Option<(Vec<u8>, bool)> {
+    let mut output = Vec::with_capacity(limit.min(8192));
+    let mut chunk = [0u8; 8192];
+    loop {
+        if output.len() == limit {
+            return Some((output, false));
+        }
+        let read_len = chunk.len().min(limit - output.len());
+        let count = match decoder.read(&mut chunk[..read_len]) {
+            Ok(count) => count,
+            Err(_) if !output.is_empty() => return Some((output, false)),
+            Err(_) => return None,
+        };
+        if count == 0 {
+            return Some((output, true));
+        }
+        output.extend_from_slice(&chunk[..count]);
+    }
+}
+
+fn decompress(data: &[u8], limit: jint, brotli: bool) -> Option<Vec<u8>> {
+    if data.is_empty() || limit <= 0 || data.len() > MAX_SPAN {
+        return None;
+    }
+    let limit = usize::try_from(limit).ok()?.min(MAX_SPAN);
+    if brotli {
+        decompress_brotli(data, limit)
+    } else {
+        let mut source = Cursor::new(data);
+        let mut output = Vec::new();
+        while source.position() < data.len() as u64 {
+            let start = usize::try_from(source.position()).ok()?;
+            let descriptor = *data.get(start + 4)?;
+            let mut decoder = ruzstd::decoding::StreamingDecoder::new_with_max_window_size(
+                &mut source,
+                MAX_SPAN as u64,
+            )
+            .ok()?;
+            let size = decoder.decoder.content_size();
+            let has_size = descriptor & 0xe0 != 0;
+            if has_size && size > (limit - output.len()) as u64 {
+                return None;
+            }
+            let frame = bounded_read(&mut decoder, limit - output.len())?;
+            if has_size && size != frame.len() as u64 {
+                return None;
+            }
+            if let Some(checksum) = decoder.decoder.get_checksum_from_data() {
+                if Some(checksum) != decoder.decoder.get_calculated_checksum() {
+                    return None;
+                }
+            }
+            output.extend_from_slice(&frame);
+        }
+        Some(output)
+    }
+}
+
+fn decompress_prefix(data: &[u8], limit: jint, brotli: bool) -> Option<Vec<u8>> {
+    if data.is_empty() || limit <= 0 || data.len() > MAX_SPAN {
+        return None;
+    }
+    let limit = usize::try_from(limit).ok()?.min(MAX_SPAN);
+    if brotli {
+        return decompress_brotli_prefix(data, limit);
+    }
+    let mut source = Cursor::new(data);
+    let mut output = Vec::new();
+    while source.position() < data.len() as u64 && output.len() < limit {
+        let start = usize::try_from(source.position()).ok()?;
+        let Some(&descriptor) = data.get(start + 4) else {
+            return (!output.is_empty()).then_some(output);
+        };
+        let mut decoder = match ruzstd::decoding::StreamingDecoder::new_with_max_window_size(
+            &mut source,
+            MAX_SPAN as u64,
+        ) {
+            Ok(decoder) => decoder,
+            Err(_) if !output.is_empty() => return Some(output),
+            Err(_) => return None,
+        };
+        let size = decoder.decoder.content_size();
+        let remaining = limit - output.len();
+        let Some((frame, complete)) = bounded_read_prefix(&mut decoder, remaining) else {
+            return (!output.is_empty()).then_some(output);
+        };
+        output.extend_from_slice(&frame);
+        if !complete {
+            return (!output.is_empty()).then_some(output);
+        }
+        if descriptor & 0xe0 != 0 && size != frame.len() as u64 {
+            return (!output.is_empty()).then_some(output);
+        }
+        if let Some(checksum) = decoder.decoder.get_checksum_from_data() {
+            if Some(checksum) != decoder.decoder.get_calculated_checksum() {
+                return (!output.is_empty()).then_some(output);
+            }
+        }
+    }
+    (!output.is_empty()).then_some(output)
+}
+
+fn decompress_jni(env: JNIEnv, data: JByteArray, limit: jint, brotli: bool) -> jbyteArray {
+    let result = (|| -> Option<_> {
+        let input_len = usize::try_from(env.get_array_length(&data).ok()?).ok()?;
+        if input_len == 0 || input_len > MAX_SPAN || limit <= 0 {
+            return None;
+        }
+        let input = env.convert_byte_array(&data).ok()?;
+        let output = decompress(&input, limit, brotli)?;
+        Some(env.byte_array_from_slice(&output).ok()?.into_raw())
+    })();
+    result.unwrap_or_else(|| {
+        let _ = env.exception_clear();
+        ptr::null_mut()
+    })
+}
+
+fn decompress_prefix_jni(env: JNIEnv, data: JByteArray, limit: jint, brotli: bool) -> jbyteArray {
+    let result = (|| -> Option<_> {
+        let input_len = usize::try_from(env.get_array_length(&data).ok()?).ok()?;
+        if input_len == 0 || input_len > MAX_SPAN || limit <= 0 {
+            return None;
+        }
+        let input = env.convert_byte_array(&data).ok()?;
+        let output = decompress_prefix(&input, limit, brotli)?;
+        Some(env.byte_array_from_slice(&output).ok()?.into_raw())
+    })();
+    result.unwrap_or_else(|| {
+        let _ = env.exception_clear();
+        ptr::null_mut()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeDecompressBrotli(
+    env: JNIEnv,
+    _this: JObject,
+    data: JByteArray,
+    limit: jint,
+) -> jbyteArray {
+    jni_guard(ptr::null_mut(), || decompress_jni(env, data, limit, true))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeDecompressZstd(
+    env: JNIEnv,
+    _this: JObject,
+    data: JByteArray,
+    limit: jint,
+) -> jbyteArray {
+    jni_guard(ptr::null_mut(), || decompress_jni(env, data, limit, false))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeDecompressBrotliPrefix(
+    env: JNIEnv,
+    _this: JObject,
+    data: JByteArray,
+    limit: jint,
+) -> jbyteArray {
+    jni_guard(ptr::null_mut(), || {
+        decompress_prefix_jni(env, data, limit, true)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeDecompressZstdPrefix(
+    env: JNIEnv,
+    _this: JObject,
+    data: JByteArray,
+    limit: jint,
+) -> jbyteArray {
+    jni_guard(ptr::null_mut(), || {
+        decompress_prefix_jni(env, data, limit, false)
+    })
+}
 
 fn search(path: &str, query: &str, offsets: &[i64], lengths: &[i32]) -> Vec<i32> {
     let Ok(file) = File::open(path) else {
@@ -75,8 +412,20 @@ fn search(path: &str, query: &str, offsets: &[i64], lengths: &[i32]) -> Vec<i32>
 
 #[no_mangle]
 pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeSearchSpool(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _this: JObject,
+    path: JString,
+    query: JString,
+    offsets: JLongArray,
+    lengths: JIntArray,
+) -> jintArray {
+    jni_guard(ptr::null_mut(), || {
+        search_spool_jni(env, path, query, offsets, lengths)
+    })
+}
+
+fn search_spool_jni(
+    mut env: JNIEnv,
     path: JString,
     query: JString,
     offsets: JLongArray,
@@ -310,8 +659,20 @@ fn parse_domains(bytes: &[u8], base: &str, limit: usize) -> Option<(Vec<String>,
 
 #[no_mangle]
 pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeParseCrtDomains(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _this: JObject,
+    input: JByteArray,
+    base: JString,
+    limit: jint,
+    truncated: JBooleanArray,
+) -> jobjectArray {
+    jni_guard(ptr::null_mut(), || {
+        parse_domains_jni(env, input, base, limit, truncated)
+    })
+}
+
+fn parse_domains_jni(
+    mut env: JNIEnv,
     input: JByteArray,
     base: JString,
     limit: jint,
@@ -433,19 +794,21 @@ pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeMatchReplaceAll(
     is_regex: jboolean,
     limit: jint,
 ) -> jbyteArray {
-    let result = (|| -> Option<_> {
-        let input = env.convert_byte_array(&input).ok()?;
-        let pattern: String = env.get_string(&pattern).ok()?.into();
-        let replacement: String = env.get_string(&replacement).ok()?.into();
-        let out = replace(
-            &input,
-            &pattern,
-            &replacement,
-            ignore_case != 0,
-            is_regex != 0,
-            usize::try_from(limit).ok()?,
-        )?;
-        Some(env.byte_array_from_slice(&out).ok()?.into_raw())
-    })();
-    result.unwrap_or(ptr::null_mut())
+    jni_guard(ptr::null_mut(), || {
+        let result = (|| -> Option<_> {
+            let input = env.convert_byte_array(&input).ok()?;
+            let pattern: String = env.get_string(&pattern).ok()?.into();
+            let replacement: String = env.get_string(&replacement).ok()?.into();
+            let out = replace(
+                &input,
+                &pattern,
+                &replacement,
+                ignore_case != 0,
+                is_regex != 0,
+                usize::try_from(limit).ok()?,
+            )?;
+            Some(env.byte_array_from_slice(&out).ok()?.into_raw())
+        })();
+        result.unwrap_or(ptr::null_mut())
+    })
 }

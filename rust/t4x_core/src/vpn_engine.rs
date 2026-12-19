@@ -1,6 +1,8 @@
 //! One owner for the detached TUN, packet state and protected nonblocking sockets.
 //! Payloads stay native: borrowed parsing, owned lazy chunks, shared retransmit slices,
 //! and writev headers + payload (no JNI packet copies or concatenated relay packets).
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+use crate::jni_guard;
 #[cfg(target_os = "linux")]
 use jni::objects::JByteArray;
 use jni::objects::{GlobalRef, JMethodID, JObject};
@@ -93,12 +95,16 @@ impl Protector {
 
 #[no_mangle]
 pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeStartVpnEngine(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _this: JObject,
     protector: JObject,
     tun_fd: jint,
     port: jint,
 ) -> jlong {
+    jni_guard(0, || start_vpn_engine(env, protector, tun_fd, port))
+}
+
+fn start_vpn_engine(mut env: JNIEnv, protector: JObject, tun_fd: jint, port: jint) -> jlong {
     if tun_fd < 0 {
         return 0;
     }
@@ -183,6 +189,10 @@ pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeStopVpnEngine(
     _this: JObject,
     handle: jlong,
 ) {
+    jni_guard((), || stop_vpn_engine(handle))
+}
+
+fn stop_vpn_engine(handle: jlong) {
     // No join, socket disposal, JVM callback, or worker completion wait on this caller.
     for slot in &ENGINES {
         slot.readers.fetch_add(1, Ordering::SeqCst);
@@ -204,6 +214,10 @@ pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeIsVpnEngineRunnin
     _this: JObject,
     handle: jlong,
 ) -> jboolean {
+    jni_guard(0, || is_vpn_engine_running(handle))
+}
+
+fn is_vpn_engine_running(handle: jlong) -> jboolean {
     let mut running = false;
     for slot in &ENGINES {
         slot.readers.fetch_add(1, Ordering::SeqCst);
@@ -292,6 +306,52 @@ fn checksum(b: &[u8]) -> u16 {
 }
 fn transport_sum(src: u32, dst: u32, proto: u8, len: usize) -> u32 {
     (src >> 16) + (src & 65535) + (dst >> 16) + (dst & 65535) + proto as u32 + len as u32
+}
+
+/// Stateless refusal only: extension headers and all other IPv6 traffic are dropped.
+pub(crate) fn reject_ipv6(packet: &[u8]) -> Option<Vec<u8>> {
+    if packet.len() < 40 || packet[0] >> 4 != 6 {
+        return None;
+    }
+    let n = 40 + usize::from(u16_at(packet, 4));
+    let original = packet.get(..n)?;
+    let segment = original.get(40..)?;
+    let (proto, payload, field) = match packet[6] {
+        6 if segment.len() >= 20
+            && segment[13] & (SYN | ACK) == SYN
+            && (segment[12] >> 4) >= 5
+            && usize::from(segment[12] >> 4) * 4 <= segment.len() =>
+        {
+            let mut tcp = vec![0; 20];
+            put16(&mut tcp, 0, u16_at(segment, 2));
+            put16(&mut tcp, 2, u16_at(segment, 0));
+            put32(&mut tcp, 8, u32_at(segment, 4).wrapping_add(1));
+            tcp[12] = 0x50;
+            tcp[13] = RST | ACK;
+            (6, tcp, 16)
+        }
+        17 if segment.len() >= 8
+            && usize::from(u16_at(segment, 4)) >= 8
+            && usize::from(u16_at(segment, 4)) <= segment.len() =>
+        {
+            let mut icmp = vec![1, 4, 0, 0, 0, 0, 0, 0];
+            icmp.extend_from_slice(&original[..n.min(1280 - 48)]);
+            (58, icmp, 2)
+        }
+        _ => return None,
+    };
+    let mut reply = vec![0; 40];
+    reply[0] = 0x60;
+    put16(&mut reply, 4, payload.len() as u16);
+    reply[6] = proto;
+    reply[7] = 64;
+    reply[8..24].copy_from_slice(&packet[24..40]);
+    reply[24..40].copy_from_slice(&packet[8..24]);
+    let c =
+        finish_sum(sum(&reply[8..40]) + payload.len() as u32 + u32::from(proto) + sum(&payload));
+    reply.extend_from_slice(&payload);
+    put16(&mut reply, 40 + field, c);
+    Some(reply)
 }
 fn before(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) < 0
@@ -1742,6 +1802,12 @@ impl Engine {
         protector: &Protector,
         udp_read: &mut [u8],
     ) {
+        if packet.first().is_some_and(|b| b >> 4 == 6) {
+            if let Some(reply) = reject_ipv6(packet) {
+                self.writer.emit(&reply, empty());
+            }
+            return;
+        }
         let Some(ip) = parse_ip(packet) else {
             return;
         };
@@ -1863,6 +1929,11 @@ pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeCreateTestTunPair
     env: JNIEnv,
     _this: JObject,
 ) -> jintArray {
+    jni_guard(ptr::null_mut(), || create_test_tun_pair(env))
+}
+
+#[cfg(target_os = "linux")]
+fn create_test_tun_pair(env: JNIEnv) -> jintArray {
     let mut fds = [-1; 2];
     if unsafe {
         libc::socketpair(
@@ -1896,6 +1967,11 @@ pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeWriteTestFd(
     fd: jint,
     packet: JByteArray,
 ) -> jint {
+    jni_guard(-1, || write_test_fd(env, fd, packet))
+}
+
+#[cfg(target_os = "linux")]
+fn write_test_fd(env: JNIEnv, fd: jint, packet: JByteArray) -> jint {
     let Ok(bytes) = env.convert_byte_array(packet) else {
         return -1;
     };
@@ -1920,6 +1996,11 @@ pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeReadTestFd(
     max: jint,
     timeout: jint,
 ) -> jbyteArray {
+    jni_guard(ptr::null_mut(), || read_test_fd(env, fd, max, timeout))
+}
+
+#[cfg(target_os = "linux")]
+fn read_test_fd(env: JNIEnv, fd: jint, max: jint, timeout: jint) -> jbyteArray {
     if fd < 0 || !(1..=65535).contains(&max) || !(0..=10000).contains(&timeout) {
         return ptr::null_mut();
     }
@@ -1954,11 +2035,13 @@ pub extern "system" fn Java_dev_t4xsuite_core_NativeCore_nativeCloseTestFd(
     _this: JObject,
     fd: jint,
 ) {
-    if fd >= 0 {
-        unsafe {
-            libc::close(fd);
+    jni_guard((), || {
+        if fd >= 0 {
+            unsafe {
+                libc::close(fd);
+            }
         }
-    }
+    })
 }
 
 #[cfg(test)]
